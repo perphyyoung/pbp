@@ -608,9 +608,9 @@ test-results
 | e2e 定位器静态门 | 无 | 无 | 无 | 见第 17 节方案 C（建议补） |
 | 经验记录文档 | 起步方案 + AGENTS | 起步方案 + AGENTS + 日志说明 + 脚本说明 | 起步方案 + AGENTS + 经验与教训 + 算法设计 + 脚本说明等 | 起步就把 `经验与教训.md` 建起来 |
 
-## 17. 配套内容方案（后续可选，尚未实施）
+## 17. 配套内容方案
 
-以下是把本指南落成「可复用资产」的建议方案，均**只是方案**，本次未改动任何项目代码；按优先级排序，每项可独立落地。
+以下是把本指南落成「可复用资产」的建议方案，按优先级排序，每项可独立落地。**方案 A 已落地**（模板在 `templates/electron/`，使用说明见 `templates/README.md`，生成脚本为 `templates/scaffold.mjs`）；方案 B–E 仍是方案，未改动任何项目代码。
 
 ### 方案 A（P0）：共享起步模板 `pbp/templates/electron/`
 
@@ -621,7 +621,7 @@ test-results
   - `src/`：`index.html`、`main.ts`、`App.vue`、`style.css`、`types/api.d.ts`。
   - `e2e/`：`fixtures.ts`（slot 版）、`e2e-helper.ts`、`e2e-logger.ts`、`e2e-readme.md` 骨架、`01-app-shell.spec.ts` 骨架。
   - `scripts/scripts-readme.md` 骨架。
-- 落地方式：建目录 + 一份替换说明；可选再加一个 `scripts/scaffold.mjs <目标目录> --name ...` 做占位符替换（或直接手工复制后全局替换）。
+- 落地方式（已实施）：模板位于 `templates/electron/`，使用说明 `templates/README.md`，占位符替换脚本 `templates/scaffold.mjs <目标目录> --name <app> [--title <标题>] [--app-id <appId>]`；也可手工复制后按说明全局替换。模板额外附带 `resources/icon.png` 占位图标与 `src/lib/example.ts` / `example.test.ts` 最小示例（保证空项目 `pnpm test` 有测试可跑，接入业务后可删）。
 - 验收：在空目录按模板生成后 `pnpm install && pnpm exec install-electron && pnpm dev` 能起、`pnpm check` 全绿、`pnpm e2e` 通过。
 - 影响范围：只新增 `pbp/templates/`，不动三个现有项目。
 
