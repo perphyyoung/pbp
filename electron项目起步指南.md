@@ -16,7 +16,7 @@
 | tsconfig | 单文件 `strict`、`noUnusedLocals`、`noUnusedParameters`、`noEmit`、`moduleResolution: "Bundler"`；e2e 与配置文件一并 include | 建议统一 |
 | 目录分层 | `electron/`（主进程壳与 IPC）＋ `src/lib/`（纯逻辑，可单测）＋ `src/types/api.d.ts` | 建议统一 |
 | 数据目录 | dev：项目根 `<前缀>-data/`；release：`userData`；e2e：环境变量覆盖，ready 前 `app.setPath("userData", ...)` | 建议统一（变量名见第 5、9 节） |
-| dev 判定 | `process.env.ELECTRON_RENDERER_URL` 存在即 dev（不能用 `app.isPackaged`） | 建议统一 |
+| dev 判定 | `process.env.ELECTRON_RENDERER_URL` 存在或 `process.defaultApp === true` 即 dev（不能用 `app.isPackaged`） | 建议统一 |
 | 存储 | Node 内置 `node:sqlite`，无原生依赖、无需 electron-rebuild | 建议统一 |
 | 安全边界 | 文件 / SQLite / 图标全部在主进程；`contextIsolation: true`、`nodeIntegration: false`、`sandbox: false` | 建议统一 |
 | IPC | `ipcMain.handle` + `contextBridge.exposeInMainWorld("api", …)`；通道名 `域:动作`；入参主进程校验 | 建议统一 |
@@ -265,6 +265,7 @@ function createWindow(): void {
 | e2e | 临时目录（环境变量覆盖） | `E2E=1` + `<APP>_DATA_DIR`，在 `app.whenReady()` 之前 `app.setPath("userData", ...)` |
 
 - **不能用 `app.isPackaged` 判 dev**：cycle-note 起步方案记录实测 dev 下 `app.isPackaged === true`；dev / release 一律看 `ELECTRON_RENDERER_URL`。
+- **提权重启不继承环境变量**：用 `Start-Process -Verb RunAs` 等 UAC 提升重新启动自身时，新进程拿不到 `ELECTRON_RENDERER_URL`；此时用 `process.defaultApp === true`（`electron.exe <appPath>` 启动时为 true，打包后为 undefined）兜底判 dev，并把当前数据目录通过命令行参数显式转发（如 mklink-manager 的 `--mkl-data-dir`）。日志与数据路径用 `app.getAppPath()`，不要用 `process.cwd()`（提权后 cwd 可能变化）。**不要转发 dev server 地址**：`electron-vite dev` 在旧 Electron 退出时直接 `process.exit`，Vite dev server 随之关闭，新进程加载旧 URL 会白屏；dev 下提权调试直接用管理员终端启动 `pnpm dev`，或让新进程加载已构建的 `out/renderer`（release 不受影响）。
 - **e2e 隔离必须同时隔离 Chromium 数据**：在模块顶层（ready 前）执行 `mkdirSync(dir, { recursive: true }); app.setPath("userData", dir)`，SQLite、localStorage 一并隔离，不污染本机配置（cycle-note、program-groups 写法）。dsync 在 `DSYNC_DATA_DIR` 或 `devUrl` 存在时都 `app.setPath("userData", dataRoot())`，因此 dev 下的 Chromium 数据（localStorage 等）也落在项目数据目录内；cycle-note、program-groups 只在 e2e 时 `setPath`，dev 下 localStorage 仍写真实的系统 `userData`。建议统一为 dsync 的做法：dev 也把 `userData` 指到 `<前缀>-data/`，做到真实用户配置零污染。
 - dev 数据目录加入 `.gitignore`（`<前缀>-data*/`），不提交。
 - **现状差异**：
@@ -569,7 +570,7 @@ test-results
 
 1. 命令一律 **PowerShell 7** 写，串联用 `&&` / `||`；执行项目 `package.json` 里的脚本时完整读原始输出，禁止管道截断后再下结论。
 2. **renderer 不 import `node:` 模块**；可共用的纯函数放 `src/lib/`，主进程与渲染进程共用，Vitest 在 node 环境覆盖。
-3. dev / release 一律用 `process.env.ELECTRON_RENDERER_URL` 判定，**禁止用 `app.isPackaged`**。
+3. dev / release 一律用 `process.env.ELECTRON_RENDERER_URL` 判定，**禁止用 `app.isPackaged`**；会自提权重启的应用需用 `process.defaultApp` 兜底并显式转发数据目录，不要转发 dev URL（见第 5 节）。
 4. **e2e 隔离两件套**：`E2E=1` + `<APP>_DATA_DIR`，在主进程 ready 前 `app.setPath("userData", ...)`；e2e 启动环境必须删除 `ELECTRON_RENDERER_URL`。
 5. **Playwright 启动 Electron 一律 `args: ["."]`**，不要传 `out/main/main.js`。
 6. **IPC 入参主进程校验 + 失败日志 `[ipc <通道>]`**；主进程 / 渲染进程之间只传可结构化克隆的纯数据（不传 Vue 代理）。
