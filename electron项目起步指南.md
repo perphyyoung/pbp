@@ -18,7 +18,7 @@
 | 数据目录 | dev：项目根 `<前缀>-data/`；release：`userData`；e2e：环境变量覆盖，ready 前 `app.setPath("userData", ...)` | 建议统一（变量名见第 5、9 节） |
 | dev 判定 | `process.env.ELECTRON_RENDERER_URL` 存在或 `process.defaultApp === true` 即 dev（不能用 `app.isPackaged`） | 建议统一 |
 | 存储 | Node 内置 `node:sqlite`，无原生依赖、无需 electron-rebuild | 建议统一 |
-| 安全边界 | 文件 / SQLite / 图标全部在主进程；`contextIsolation: true`、`nodeIntegration: false`、`sandbox: false` | 建议统一 |
+| 安全边界 | 文件 / SQLite / 图标全部在主进程；`contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`；CSP：生产严格（无 `unsafe-eval`）、dev 仅放宽 dev server WebSocket | 建议统一 |
 | IPC | `ipcMain.handle` + `contextBridge.exposeInMainWorld("api", …)`；通道名 `域:动作`；入参主进程校验 | 建议统一 |
 | 日志 | electron-log 5.4.4；dev/e2e 写项目根 `<前缀>.log`，release 写 `userData/<前缀>.log`；渲染进程走 `log:renderer` | 建议统一 |
 | 样式 | Tailwind 4，CSS 里 `@import "tailwindcss";`，无 `tailwind.config.js` | 建议统一 |
@@ -243,6 +243,7 @@ function createWindow(): void {
 ```
 
 - `webPreferences` 固定三项：`contextIsolation: true`、`nodeIntegration: false`、`sandbox: false`（preload 需要 Node 能力，三个项目都显式关沙箱）。
+- **CSP（必须）**：在 `src/index.html` 的 `<head>` 放 `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" />`。生产 / e2e 保持 `connect-src 'self'`；dev 由 `electron.vite.config.ts` 的 renderer 插件在 `transformIndexHtml` 且 `ctx.server` 存在时把 `connect-src 'self'` 替换为 `connect-src 'self' ws://localhost:* ws://127.0.0.1:*`（仅放宽 Vite HMR WebSocket，仍禁止 `unsafe-eval`；`style-src 'unsafe-inline'` 是 Vue `:style` / Vite dev 注入所需，Electron 警告不针对 style）。`file://` 的 `loadFile` 页面走 meta，不用 `onHeadersReceived`。禁止用 `ELECTRON_DISABLE_SECURITY_WARNINGS=true` 屏蔽警告。若使用自定义协议加载资源（如 program-groups 的 `pg-icon:` 图标），把协议名加入对应指令（如 `img-src 'self' data: pg-icon:`）。
 - **preload 路径写 `join(app.getAppPath(), "out/preload/preload.js")`**：不要写成相对 `__dirname` 的假设路径；这条同时决定了 e2e 启动必须 `args: ["."]`（见第 12 节）。
 - **图标按 dev / 打包后分支**：dev 读 `app.getAppPath()/resources/icon.png`，打包后读 `process.resourcesPath/icon.png`（由 `build.extraResources` 复制过去）。不分支会导致打包后图标路径失效。
 - 加载分支用 `devUrl ? loadURL(devUrl) : loadFile(out/renderer/index.html)`；`devUrl` 即 `process.env["ELECTRON_RENDERER_URL"]`，由 `electron-vite dev` 注入。
@@ -350,6 +351,7 @@ export const logPath = logFilePath();
 - 渲染进程：`void window.api.log("info", "[ui] ...")`；主进程收后加 `[renderer]` 前缀写同一份文件。
 - e2e：`e2e/e2e-logger.ts`（`electron-log` 直接写项目根同一文件，`file.level = "debug"`、`console.level = "warn"` 或 `false`），用例标题与结果自动写入（`▶` 开跑、`✓ 通过` / `✗ 失败`），主进程 stdout/stderr 与页面 `console` / `pageerror` / `crash` 都按 `[main …]` / `[renderer …]` 前缀进同一份日志（cycle-note `e2e/fixtures.ts` 的 `bindDiagnostics` / `bindPageDiagnostics` 可直接抄）。
 - **清空日志用 `Clear-Content <前缀>.log`，不要删除文件**——主进程还持有句柄（三个项目一致）；新增日志文件同理。
+- **未打包 Electron 的 `Insecure Content-Security-Policy` 警告**：dev / e2e 下渲染进程 console 会输出 `Electron Security Warning (Insecure Content-Security-Policy)`（页面无 CSP 或含 `unsafe-eval` 时）；e2e 的 `page.on("console")` 诊断会把它写成 `[renderer warning]` 进项目日志。根因是缺少 CSP，按第 4 节补 CSP 后自然消失；不要在 e2e 里过滤该警告，也不要用 `ELECTRON_DISABLE_SECURITY_WARNINGS` 掩盖。
 
 ## 9. 环境变量命名空间（可不同，但要成体系）
 
@@ -581,6 +583,7 @@ test-results
 11. 收尾只跑 **`pnpm check`**，不达标不提交；编辑中途自查用 `pnpm type-check` / `pnpm test <路径>`；`release` 由用户手动执行。
 12. 每个项目保留一份「经验与教训」式踩坑记录；新项目起步先抄本清单、再抄配置。
 13. **起步方案不列具体的文件列表**：方案文档只说明分层原则与各层职责（如「纯逻辑放 `src/lib/`、OS / SQLite 在主进程、测试与源文件平铺」），不列目录树、逐文件清单或逐个组件 / 测试文件名——这类清单随实现演进很快过期，文件结构以代码与目录本身为准。
+14. **必须配置 CSP**：`src/index.html` 内置生产严格 CSP（`script-src 'self'`，禁止 `unsafe-eval`）；dev 仅由 `electron.vite.config.ts` 的 `transformIndexHtml` 插件为 serve 放宽 `connect-src` 的本地 WebSocket；禁止用 `ELECTRON_DISABLE_SECURITY_WARNINGS` 或日志过滤屏蔽 Electron 安全警告。
 
 ## 16. 现状差异与建议统一（三个项目对照）
 
@@ -624,6 +627,7 @@ test-results
   - `e2e/`：`fixtures.ts`（slot 版）、`e2e-helper.ts`、`e2e-logger.ts`、`e2e-readme.md` 骨架、`01-app-shell.spec.ts` 骨架。
   - `scripts/scripts-readme.md` 骨架。
 - 落地方式（已实施）：模板位于 `templates/electron/`，使用说明 `templates/README.md`，占位符替换脚本 `templates/scaffold.mjs <目标目录> --name <app> [--title <标题>] [--app-id <appId>]`；也可手工复制后按说明全局替换。模板额外附带 `resources/icon.png` 占位图标与 `src/lib/example.ts` / `example.test.ts` 最小示例（保证空项目 `pnpm test` 有测试可跑，接入业务后可删）。
+- 安全基线（已内置于模板）：`src/index.html` 带生产 CSP meta（无 `unsafe-eval`）；`electron.vite.config.ts` 带 `devCspPlugin`，仅 serve 时把 `connect-src` 放宽到本地 WebSocket（`ws://localhost:* ws://127.0.0.1:*`），build / e2e 保持 `connect-src 'self'`。
 - 验收：在空目录按模板生成后 `pnpm install && pnpm exec install-electron && pnpm dev` 能起、`pnpm check` 全绿、`pnpm e2e` 通过。
 - 影响范围：只新增 `pbp/templates/`，不动三个现有项目。
 
@@ -672,6 +676,7 @@ test-results
 - [ ] 安装后确认 `node_modules/electron/dist` 存在，否则 `pnpm exec install-electron`（国内带 `ELECTRON_MIRROR`）
 - [ ] `electron.vite.config.ts`：三端显式 `rollupOptions.input`、`externalizeDeps: true`、renderer `root: "src"` + `vue()` + `tailwindcss()`
 - [ ] `tsconfig.json`：strict / noUnusedLocals / noUnusedParameters / noEmit / Bundler，include 覆盖 `src`、`electron`、`e2e` 与全部配置文件
+- [ ] `src/index.html`：`<head>` 含生产 CSP meta（`script-src 'self'`、无 `unsafe-eval`；`connect-src 'self'`）；`electron.vite.config.ts` 含 `devCspPlugin`（仅 serve 时放宽 `ws://localhost:* ws://127.0.0.1:*`）
 - [ ] `electron/main.ts`：窗口骨架（`contextIsolation` / `nodeIntegration:false` / `sandbox:false` / preload 路径 / dev-release 加载分支 / 图标分支 / 诊断日志）、数据目录（`ELECTRON_RENDERER_URL` 判定 + e2e `setPath`）、启动日志首行、`will-quit` 关库、`window-all-closed`
 - [ ] `electron/preload.ts` + `src/types/api.d.ts`：`window.api` 方法、事件订阅返回取消函数、`log:renderer`
 - [ ] `electron/logger.ts`：dev/e2e 写项目根 `<前缀>.log`、release 写 `userData`；e2e `debug` / dev `info`；console e2e 静音、其他 `warn`
