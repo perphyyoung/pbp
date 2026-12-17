@@ -349,7 +349,7 @@ export const logPath = logFilePath();
 - 轮转：electron-log 默认单文件 1 MiB，超出后改名 `<前缀>.old.log`，同目录最多两份（dsync / program-groups 的 `日志使用说明.md`）。
 - 主进程打点约定：行首带固定前缀，便于按主题检索——`[start]`（含 data / db / log 路径）、`[quit]`、`[ipc <通道>]`（IPC 失败必有）、`[preload]`、`[renderer gone]`、`[window] closed`、领域前缀（`[scan]`、`[icon]`、`[library]`、`[toast]` 等）。禁止静默 `catch`：捕获后至少写一条日志。
 - 渲染进程：`void window.api.log("info", "[ui] ...")`；主进程收后加 `[renderer]` 前缀写同一份文件。
-- e2e：`e2e/e2e-logger.ts`（`electron-log` 直接写项目根同一文件，`file.level = "debug"`、`console.level = "warn"` 或 `false`），用例标题与结果自动写入（`▶` 开跑、`✓ 通过` / `✗ 失败`），主进程 stdout/stderr 与页面 `console` / `pageerror` / `crash` 都按 `[main …]` / `[renderer …]` 前缀进同一份日志（cycle-note `e2e/fixtures.ts` 的 `bindDiagnostics` / `bindPageDiagnostics` 可直接抄）。
+- e2e：`e2e/e2e-logger.ts`（`electron-log` 直接写项目根同一文件，`file.level = "debug"`、`console.level = false`），用例标题与结果自动写入（`▶` 开跑、`✓` 通过 / `✗` 失败），主进程 stdout/stderr 与页面 `console` / `pageerror` / `crash` 都按 `[main …]` / `[renderer …]` 前缀进同一份日志（cycle-note `e2e/fixtures.ts` 的 `bindDiagnostics` / `bindPageDiagnostics` 可直接抄）。e2e 日志器 console 必须静音，终端只保留 Playwright 结果；主进程 `ipcMain.handle` 抛错时 Electron 会把 `Error occurred in handler for '<通道>'` 与打包后堆栈打到主进程 stderr，转发进日志文件即可（如 `[ipc <通道>]` 日志已记录业务错误），不要让预期拒绝的堆栈刷终端。
 - **清空日志用 `Clear-Content <前缀>.log`，不要删除文件**——主进程还持有句柄（三个项目一致）；新增日志文件同理。
 - **未打包 Electron 的 `Insecure Content-Security-Policy` 警告**：dev / e2e 下渲染进程 console 会输出 `Electron Security Warning (Insecure Content-Security-Policy)`（页面无 CSP 或含 `unsafe-eval` 时）；e2e 的 `page.on("console")` 诊断会把它写成 `[renderer warning]` 进项目日志。根因是缺少 CSP，按第 4 节补 CSP 后自然消失；不要在 e2e 里过滤该警告，也不要用 `ELECTRON_DISABLE_SECURITY_WARNINGS` 掩盖。
 
@@ -607,7 +607,7 @@ test-results
 | 启动即最大化 | 否 | 是 | 否 | 可不同；要用按 dsync 的 `show:false + maximize + ready-to-show` |
 | 单例锁 | 无 | 无 | 无 | 按需；若加，统一由 e2e 实例标识环境变量控制跳过 |
 | 主进程日志前缀 | `[ipc 通道]`、`[preload]`、`[renderer gone]` | 同左，另加 `[window] closed` | 同左，另加 `[start]`/`[quit]`/`[icon]` 等领域前缀 | 采用同一组基础前缀，领域前缀按需 |
-| e2e 日志 console 级别 | 主进程 e2e 下 `false`；e2e 日志器 `false` | 主进程 e2e 下 `false`；e2e 日志器 `warn` | 主进程 e2e 下 `false`；e2e 日志器 `warn` | 主进程 e2e 下静音；e2e 日志器 `warn` 或 `false` 均可，项目内统一 |
+| e2e 日志 console 级别 | 主进程 e2e 下 `false`；e2e 日志器 `false` | 主进程 e2e 下 `false`；e2e 日志器 `false` | 主进程 e2e 下 `false`；e2e 日志器 `false` | 主进程 e2e 下静音；e2e 日志器统一 `false`（诊断完整写日志文件，终端只留 Playwright 结果） |
 | 依赖写死 | 仅 electron 写死 | electron、koffi 写死 | 仅 electron 写死 | 新项目全部 `--save-exact` 写死，lock 入库 |
 | `format:check` / `quick` 脚本 | 无 | 无 | 无 | 见第 17 节方案 D（按需补充） |
 | e2e 定位器静态门 | 无 | 无 | 无 | 见第 17 节方案 C（建议补） |

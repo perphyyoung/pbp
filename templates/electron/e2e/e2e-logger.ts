@@ -7,6 +7,7 @@ import log from "electron-log";
  */
 log.transports.file.resolvePathFn = () => join(process.cwd(), "{{logFile}}");
 log.transports.file.level = "debug";
-log.transports.console.level = "warn";
+/* 终端只保留 Playwright 结果；主进程 / 渲染进程诊断完整写入日志文件 */
+log.transports.console.level = false;
 
 export { log };
